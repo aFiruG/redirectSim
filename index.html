@@ -11,6 +11,7 @@
         (async function () {
             const DEFAULT_HOST = "auth.nordicapigateway.com";
             const ALLOWED_SUFFIX = ".nordicapigateway.com";
+            const RESERVED_CALLBACK_PARAMS = new Set(["code", "state", "error", "error_description"]);
 
             let PROVIDERS_WITHOUT_STATE = {};
             try {
@@ -86,6 +87,23 @@
                 return true;
             }
 
+            function appendExtraParams(targetParams, ctx) {
+                const extra = ctx && ctx.extra_params;
+                if (!extra || typeof extra !== "object" || Array.isArray(extra)) {
+                    return {};
+                }
+
+                const applied = {};
+                for (const [key, value] of Object.entries(extra)) {
+                    if (!key || value === null || value === undefined) continue;
+                    if (RESERVED_CALLBACK_PARAMS.has(key.toLowerCase())) continue;
+                    const stringValue = String(value);
+                    targetParams.set(key, stringValue);
+                    applied[key] = stringValue;
+                }
+                return applied;
+            }
+
             const params = getParamsFromLocation();
             const ctx = decodeRedirectContext(params);
 
@@ -110,24 +128,28 @@
             const target = new URL(`https://${hostToUse}/stage-routing/callback`);
             const includeState = ctx ? shouldReturnState(ctx) : !!sstState;
 
+            let appliedExtraParams;
             if (useFragments) {
                 const fragmentParams = new URLSearchParams();
                 fragmentParams.set("code", "123");
                 if (sstState && includeState) {
                     fragmentParams.set("state", sstState);
                 }
+                appliedExtraParams = appendExtraParams(fragmentParams, ctx);
                 target.hash = fragmentParams.toString();
             } else {
                 target.searchParams.set("code", "123");
                 if (sstState && includeState) {
                     target.searchParams.set("state", sstState);
                 }
+                appliedExtraParams = appendExtraParams(target.searchParams, ctx);
             }
 
             console.log("[redirectSim] Decision:", {
                 redirect_context: ctx,
                 stateIncluded: !!(sstState && includeState),
                 useFragments: useFragments,
+                extraParams: appliedExtraParams,
                 redirectTo: target.toString()
             });
 
